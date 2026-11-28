@@ -26,18 +26,23 @@ BANNER
 
 INSTALL_PATH="/usr/local/bin/obsydia-connector-ce"
 RELEASE_BASE="https://updates.obsydia.tech/public/connector-ce"
+CHANNEL="${OBSYDIA_CE_CHANNEL:-latest}"
+case "$CHANNEL" in
+  latest|staging) ;;
+  *) echo "  ERROR: unknown release channel ${CHANNEL}. Aborting." >&2; exit 1 ;;
+esac
 WAS_CONFIGURED=0
 if [ -f /etc/obsydia/connector.json ]; then WAS_CONFIGURED=1; fi
 
 echo "  [1/3] Downloading Connector (Community Edition)..."
-META=$(curl -fsSL "${RELEASE_BASE}/latest.json") || { echo "  ERROR: could not fetch release information. Aborting." >&2; exit 1; }
+META=$(curl -fsSL "${RELEASE_BASE}/${CHANNEL}.json") || { echo "  ERROR: could not fetch release information. Aborting." >&2; exit 1; }
 CE_VERSION=$(printf '%s' "$META" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p')
 CE_SHA256=$(printf '%s' "$META" | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{64\}\)".*/\1/p')
 if [ -z "$CE_VERSION" ] || [ -z "$CE_SHA256" ]; then
   echo "  ERROR: invalid release information. Aborting." >&2
   exit 1
 fi
-echo "        version ${CE_VERSION}"
+echo "        version ${CE_VERSION} (${CHANNEL})"
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 curl -fSL --progress-bar "${RELEASE_BASE}/${CE_VERSION}/linux-amd64" -o "$TMP"
@@ -68,6 +73,12 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+if [ "$CHANNEL" = staging ]; then
+  mkdir -p /etc/systemd/system/obsydia-connector-ce.service.d
+  printf '[Service]\nEnvironment=OBSYDIA_CE_CHANNEL=staging\n' > /etc/systemd/system/obsydia-connector-ce.service.d/channel.conf
+else
+  rm -f /etc/systemd/system/obsydia-connector-ce.service.d/channel.conf
+fi
 systemctl daemon-reload
 systemctl enable obsydia-connector-ce
 systemctl restart obsydia-connector-ce
